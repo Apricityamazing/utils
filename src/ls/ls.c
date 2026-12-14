@@ -1,4 +1,3 @@
-#include <bits/posix1_lim.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -14,8 +13,11 @@
 #include <time.h>
 #include <unistd.h>
 
-#define SHOW_LONG_ERROR(file)                                                  \
+#define LONG_ERROR(file, i, n)                                                 \
   fprintf(stderr, "%s: %s: %s", NAME, strerror(errno), namelist[i]->d_name);   \
+  for (int i = i; i < n; i++)                                                  \
+    free(namelist[i]);                                                         \
+  free(namelist);                                                              \
   exit(EXIT_FAILURE);
 
 #define NAME "ls"
@@ -78,14 +80,15 @@ static int printlong(struct stat *stats) {
   return 0;
 }
 
-void usage(void) { fprintf(stderr, "Usage: %s [-al] [FILE]...\n", NAME); }
+void usage(void) { fprintf(stderr, "Usage: %s [-aAl] [FILE]...\n", NAME); }
 
 int main(int argc, char **argv) {
   int opt;
   bool show_hidden = false;
   bool show_long = false;
+  bool no_dot = false;
   opterr = 0; /* Disables getopt printing errors, these will print with usage */
-  while ((opt = getopt(argc, argv, "al")) != -1) {
+  while ((opt = getopt(argc, argv, "aAl")) != -1) {
     switch (opt) {
     case 'a':
       show_hidden = true;
@@ -93,8 +96,12 @@ int main(int argc, char **argv) {
     case 'l':
       show_long = true;
       break;
+    case 'A':
+      show_hidden = true;
+      no_dot = true;
+      break;
     default:
-      fprintf(stderr, "%s: invalid option -- '%c'", NAME, opt);
+      fprintf(stderr, "%s: invalid option -- '%c'\n", NAME, opt);
       usage();
       exit(EXIT_FAILURE);
     }
@@ -111,20 +118,20 @@ int main(int argc, char **argv) {
     exit(EXIT_FAILURE);
   }
 
-  /* Failure conditions do not free memory on the heap, create a wrapper to free
-   * namelist on failure */
   for (int i = 0; i < n; i++) {
-    if (!show_hidden && namelist[i]->d_name[0] == '.') {
+    if (!show_hidden && namelist[i]->d_name[0] == '.' ||
+        no_dot && (strcmp(namelist[i]->d_name, ".") == 0 ||
+                   strcmp(namelist[i]->d_name, "..") == 0)) {
       free(namelist[i]);
       continue;
     }
     if (show_long) {
       struct stat statbuf;
       if (lstat(namelist[i]->d_name, &statbuf) == -1) {
-        SHOW_LONG_ERROR(namelist[i]->d_name);
+        LONG_ERROR(namelist[i]->d_name, i, n);
       }
       if (printlong(&statbuf)) {
-        SHOW_LONG_ERROR(namelist[i]->d_name)
+        LONG_ERROR(namelist[i]->d_name, i, n);
       }
     }
     printf("%s\n", namelist[i]->d_name);
